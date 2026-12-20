@@ -1,0 +1,67 @@
+rules_version = '2';
+// DRAFT baseline (Phase 1). Deny by default. Rules are tested with the emulator in Phase 3 onward.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function role() { return request.auth.token.role; }
+    function isAdmin() { return signedIn() && (role() == 'admin' || role() == 'superadmin'); }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // Secrets and server-only data: never readable or writable by clients.
+    match /roomCredentials/{id} { allow read, write: if false; }
+    match /roomAccessLogs/{id} { allow read, write: if false; }
+    match /uidLocks/{id} { allow read, write: if false; }
+    match /tournaments/{t}/regLocks/{id} { allow read, write: if false; }
+
+    match /adminLogs/{id} { allow read: if isAdmin(); allow write: if false; }
+
+    // Users: owner reads own doc. Writes go through the API (role, stats, teamId, banned are server-owned).
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if false;
+      match /public/{doc} { allow read: if signedIn(); allow write: if false; }
+    }
+
+    match /teams/{id} { allow read: if signedIn(); allow write: if false; }
+    // Invites, team names and registrations' locks are server-only (read through the API).
+    match /teamInvites/{id} { allow read, write: if false; }
+    match /teamNames/{id} { allow read, write: if false; }
+
+    // Tournaments and scrims are public to browse (decision 4). Writes via API only.
+    match /tournaments/{id} { allow read: if true; allow write: if false; }
+    match /tournaments/{id}/slots/{n} { allow read: if signedIn(); allow write: if false; }
+    match /scoringConfigs/{id} { allow read: if signedIn(); allow write: if false; }
+
+    match /registrations/{id} {
+      allow read: if signedIn() && (request.auth.uid in resource.data.participantIds || isAdmin());
+      allow write: if false;
+    }
+
+    match /matches/{id} { allow read: if true; allow write: if false; }
+
+    // Only published results are visible.
+    match /matchResults/{id} {
+      allow read: if signedIn() && resource.data.status == 'published';
+      allow write: if false;
+      match /entries/{e} { allow read: if signedIn() && get(/databases/$(database)/documents/matchResults/$(id)).data.status == 'published'; allow write: if false; }
+    }
+    match /resultHistory/{id} { allow read: if isAdmin(); allow write: if false; }
+
+    match /leaderboards/{board}/entries/{e} { allow read: if true; allow write: if false; }
+    match /standings/{t}/{rest=**} { allow read: if true; allow write: if false; }
+
+    match /announcements/{id} { allow read: if resource.data.status == 'published' || isAdmin(); allow write: if false; }
+
+    match /notifications/{uid}/items/{id} {
+      allow read: if isOwner(uid);
+      allow update: if isOwner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']);
+      allow create, delete: if false;
+    }
+
+    match /disputes/{id} { allow read: if isAdmin() || (signedIn() && resource.data.raisedBy == request.auth.uid); allow write: if false; }
+    match /certificates/{id} { allow read: if signedIn(); allow write: if false; }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
