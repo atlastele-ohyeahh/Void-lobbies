@@ -65,7 +65,14 @@ adminSlotsRouter.put('/:n', validateBody(assignSchema), async (req, res, next) =
       const regRef = db.doc(`registrations/${registrationId}`);
       const [slot, reg] = await Promise.all([tx.get(slotRef), tx.get(regRef)]);
       if (!reg.exists || reg.data()!.tournamentId !== tournamentId) throw notFound('Registration not found for this event');
-      const r = { id: reg.id, ...reg.data()! };
+      const r: FirebaseFirestore.DocumentData & {
+  id: string;
+  status: string;
+  slotNumber?: number | null;
+} = {
+  id: reg.id,
+  ...reg.data()!,
+};
       if (r.status !== 'approved') throw conflict('Only approved registrations can receive a slot');
       if (slot.data()?.status === 'occupied' && slot.data()?.registrationId !== registrationId) throw conflict(`Slot ${n} is already taken`);
       const oldN = r.slotNumber as number | null | undefined;
