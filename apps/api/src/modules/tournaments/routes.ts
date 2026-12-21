@@ -58,7 +58,16 @@ tournamentsRouter.get('/', optionalAuth, async (req, res, next) => {
     const hasMore = docs.length > PAGE;
     docs = docs.slice(0, PAGE);
 
-    let items = docs.map((d) => ({ id: d.id, ...d.data() }));
+    type TournamentListItem = FirebaseFirestore.DocumentData & {
+  id: string;
+  status: string;
+  mode?: string;
+};
+
+let items: TournamentListItem[] = docs.map((d) => ({
+  id: d.id,
+  ...d.data(),
+}));
     if (q) {
       items = items.filter((d) =>
         (status ? d.status === status : isAdmin ? true : PUBLIC_STATUSES.includes(d.status)) && (!mode || d.mode === mode));
